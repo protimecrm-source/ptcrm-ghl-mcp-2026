@@ -383,6 +383,37 @@ import {
   AltDto
 } from '../types/ghl-types.js';
 
+class RateLimiter {
+  private tokens: number;
+  private lastRefill: number;
+  private readonly maxTokens: number;
+  private readonly refillRate: number; // tokens per ms
+
+  constructor(requestsPerSecond = 10) {
+    this.maxTokens = requestsPerSecond;
+    this.tokens = requestsPerSecond;
+    this.lastRefill = Date.now();
+    this.refillRate = requestsPerSecond / 1000;
+  }
+
+  async acquire(): Promise<void> {
+    const now = Date.now();
+    const elapsed = now - this.lastRefill;
+    this.tokens = Math.min(this.maxTokens, this.tokens + elapsed * this.refillRate);
+    this.lastRefill = now;
+
+    if (this.tokens >= 1) {
+      this.tokens -= 1;
+      return;
+    }
+
+    const waitMs = Math.ceil((1 - this.tokens) / this.refillRate);
+    await new Promise(resolve => setTimeout(resolve, waitMs));
+    this.tokens = 0;
+    this.lastRefill = Date.now();
+  }
+}
+
 /**
  * GoHighLevel API Client
  * Handles all API communication with GHL services
@@ -390,6 +421,7 @@ import {
 export class GHLApiClient {
   private axiosInstance: AxiosInstance;
   private config: GHLConfig;
+  private rateLimiter = new RateLimiter(10);
 
   constructor(config: GHLConfig) {
     this.config = config;
@@ -1563,6 +1595,7 @@ export class GHLApiClient {
    * Used by new tool modules that don't have specific client methods yet
    */
   async makeRequest<T = any>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: Record<string, unknown>): Promise<GHLApiResponse<T>> {
+    await this.rateLimiter.acquire();
     try {
       let response;
       switch (method) {

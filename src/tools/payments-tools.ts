@@ -1069,6 +1069,56 @@ export class PaymentsTools {
             complexity: "simple"
           }
         }
+      },
+      {
+        name: 'update_custom_provider_capabilities',
+        description: 'Update capabilities of a custom payment provider (e.g., supported features, payment methods)',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            locationId: { type: 'string', description: 'Location ID' },
+            capabilities: {
+              type: 'object',
+              description: 'Capabilities to update',
+              properties: {
+                onlinePayments: { type: 'boolean', description: 'Supports online payments' },
+                refunds: { type: 'boolean', description: 'Supports refunds' },
+                subscriptions: { type: 'boolean', description: 'Supports subscriptions' },
+                tapToPay: { type: 'boolean', description: 'Supports tap to pay' },
+                cardPayments: { type: 'boolean', description: 'Supports card payments' }
+              }
+            }
+          },
+          required: ['locationId', 'capabilities']
+        },
+        _meta: {
+          labels: {
+            category: "payments",
+            access: "write",
+            complexity: "simple"
+          }
+        }
+      },
+      {
+        name: 'migrate_order_payment_source',
+        description: 'Migrate an order to a different payment source/provider',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            orderId: { type: 'string', description: 'ID of the order to migrate' },
+            altId: { type: 'string', description: 'Location ID' },
+            altType: { type: 'string', enum: ['location'], description: 'Alt Type' },
+            targetPaymentSource: { type: 'string', description: 'Target payment source identifier' }
+          },
+          required: ['orderId', 'altId', 'altType']
+        },
+        _meta: {
+          labels: {
+            category: "payments",
+            access: "write",
+            complexity: "simple"
+          }
+        }
       }
     ];
   }
@@ -1157,6 +1207,16 @@ export class PaymentsTools {
       case 'record_order_payment': {
         const { orderId: paymentOrderId, ...paymentData } = args;
         return this.client.makeRequest('POST', `/payments/orders/${paymentOrderId}/record-payment`, paymentData as Record<string, unknown>);
+      }
+
+      case 'update_custom_provider_capabilities': {
+        const { locationId: capLocationId, capabilities } = args;
+        return this.client.makeRequest('PUT', `/payments/custom-provider/connect/capabilities?locationId=${capLocationId}`, { capabilities } as Record<string, unknown>);
+      }
+
+      case 'migrate_order_payment_source': {
+        const { orderId: migrateOrderId, ...migrateData } = args;
+        return this.client.makeRequest('POST', `/payments/orders/${migrateOrderId}/migrate-payment-source`, migrateData as Record<string, unknown>);
       }
 
       default:
