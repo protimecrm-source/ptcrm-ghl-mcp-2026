@@ -11,6 +11,7 @@ import { GHLApiClient } from '../clients/ghl-api-client.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import Anthropic from '@anthropic-ai/sdk';
+import { generateText as generateGeminiText } from '../clients/gemini-client.js';
 import { UITree, validateUITree } from './types.js';
 import {
   buildContactGridTree,
@@ -48,6 +49,30 @@ import {
   buildSaasAdminTree,
   buildLinkTriggerManagerTree,
 } from './templates/index.js';
+
+// ─── LLM Provider Selection ──────────────────────────────────
+
+type LLMProvider = 'anthropic' | 'gemini';
+
+function resolveLLMProvider(): LLMProvider {
+  const requested = (process.env.LLM_PROVIDER || '').toLowerCase().trim();
+  const hasAnthropic = !!process.env.ANTHROPIC_API_KEY;
+  const hasGemini = !!process.env.GEMINI_API_KEY;
+
+  if (requested === 'gemini') {
+    if (!hasGemini) throw new Error('LLM_PROVIDER=gemini but GEMINI_API_KEY is not set');
+    return 'gemini';
+  }
+  if (requested === 'anthropic') {
+    if (!hasAnthropic) throw new Error('LLM_PROVIDER=anthropic but ANTHROPIC_API_KEY is not set');
+    return 'anthropic';
+  }
+  if (hasAnthropic) return 'anthropic';
+  if (hasGemini) return 'gemini';
+  throw new Error(
+    'No LLM provider configured. Set ANTHROPIC_API_KEY or GEMINI_API_KEY (and optionally LLM_PROVIDER=anthropic|gemini).',
+  );
+}
 
 // ─── Catalog System Prompt (source of truth for components) ──
 
@@ -724,7 +749,7 @@ const d=window.__MCP_APP_DATA__;if(d){document.querySelector('.fallback').innerH
       },
       {
         name: 'generate_ghl_view',
-        description: 'Generate a rich, AI-powered UI view on the fly from a natural language prompt. Optionally fetches real GHL data to populate the view. Requires ANTHROPIC_API_KEY. Returns a visual UI component rendered in the MCP App.',
+        description: 'Generate a rich, AI-powered UI view on the fly from a natural language prompt. Optionally fetches real GHL data to populate the view. Requires ANTHROPIC_API_KEY or GEMINI_API_KEY (set LLM_PROVIDER to choose; defaults to anthropic if both present). Returns a visual UI component rendered in the MCP App.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -1684,11 +1709,8 @@ const d=window.__MCP_APP_DATA__;if(d){document.querySelector('.fallback').innerH
     }
     if (Object.keys(ghlData).length === 0) ghlData = null;
 
-    // Step 2: Call Claude API
-    const apiKey = process.env.ANTHROPIC_API_KEY;
-    if (!apiKey) throw new Error('ANTHROPIC_API_KEY environment variable is required for generate_ghl_view');
-
-    const anthropic = new Anthropic({ apiKey });
+    // Step 2: Pick LLM provider
+    const provider = resolveLLMProvider();
 
     let userMessage: string;
     if (ghlData) {
@@ -1718,22 +1740,34 @@ ${JSON.stringify(ghlData, null, 2)}
       userMessage = `${prompt}\n\n(No real data available — use minimal sample data, 3-5 records max.)`;
     }
 
-    let message;
+    let text: string;
     try {
-      message = await anthropic.messages.create({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 8192,
-        system: CATALOG_SYSTEM_PROMPT,
-        messages: [{ role: 'user', content: userMessage }],
-      });
+      if (provider === 'gemini') {
+        process.stderr.write(`[MCP Apps] Using Gemini (${process.env.GEMINI_MODEL || 'gemini-flash-latest'})\n`);
+        text = await generateGeminiText({
+          apiKey: process.env.GEMINI_API_KEY!,
+          model: process.env.GEMINI_MODEL,
+          systemPrompt: CATALOG_SYSTEM_PROMPT,
+          userMessage,
+          maxOutputTokens: 8192,
+        });
+      } else {
+        process.stderr.write(`[MCP Apps] Using Anthropic (claude-sonnet-4-20250514)\n`);
+        const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
+        const message = await anthropic.messages.create({
+          model: 'claude-sonnet-4-20250514',
+          max_tokens: 8192,
+          system: CATALOG_SYSTEM_PROMPT,
+          messages: [{ role: 'user', content: userMessage }],
+        });
+        text = message.content
+          .filter((b): b is Anthropic.TextBlock => b.type === 'text')
+          .map(b => b.text)
+          .join('');
+      }
     } catch (aiErr: any) {
       throw new Error(`AI generation failed: ${aiErr.message}`);
     }
-
-    const text = message.content
-      .filter((b): b is Anthropic.TextBlock => b.type === 'text')
-      .map(b => b.text)
-      .join('');
 
     const cleaned = text.replace(/^```(?:json)?\s*\n?/m, '').replace(/\n?```\s*$/m, '').trim();
 
