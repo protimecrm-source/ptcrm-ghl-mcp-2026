@@ -57,6 +57,7 @@ import { ProposalsTools } from './tools/proposals-tools.js';
 import { CustomMenusTools } from './tools/custom-menus-tools.js';
 import { MarketplaceTools } from './tools/marketplace-tools.js';
 import { AgentStudioTools } from './tools/agent-studio-tools.js';
+import { TagEvidenceTools } from './tools/tag-evidence-tools.js';
 
 // ─── Types ──────────────────────────────────────────────────
 
@@ -250,6 +251,10 @@ export class ToolRegistry {
     // Workflow Builder — internal API with Firebase auth (no GHL API client dependency)
     const workflowBuilderTools = new WorkflowBuilderTools();
     this.addModule('workflowBuilder', workflowBuilderTools, 'getTools', 'executeWorkflowBuilderTool');
+
+    // Tag Evidence — read-only audit evidence (exact tag contact counts, trigger scope)
+    const tagEvidenceTools = new TagEvidenceTools(ghl);
+    this.addModule('tagEvidence', tagEvidenceTools, 'getToolDefinitions', 'executeTool');
   }
 
   private addModule(
