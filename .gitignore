@@ -52,3 +52,20 @@ pids/
 tmp/
 temp/ 
 .vercel
+.env*.local
+
+# Extended env coverage — backup files and alternate naming patterns
+.env.*
+*.env
+*.env.*
+
+# Allow safe templates
+!.env.example
+!*.env.example
+
+# Claude Flow runtime/state — ephemeral, never commit
+.claude-flow/
+.swarm/
+
+# Claude worktrees — ephemeral
+.claude/worktrees/
